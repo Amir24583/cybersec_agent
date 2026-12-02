@@ -13,4 +13,5 @@ bitsandbytes
 sentencepiece
 protobuf
 hf_transfer
+huggingface_hub
 anthropic

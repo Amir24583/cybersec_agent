@@ -9,6 +9,9 @@ general public references, not picked per eval question:
   kev     CISA Known Exploited Vulnerabilities catalog: one entry per CVE
   owasp   OWASP Cheat Sheet Series (web app security how-tos)
   wiki    Wikipedia articles in a fixed list of security categories
+  hf      pentest reference from the Vyber07/cyber-security HuggingFace
+          dataset. It is gated: accept its terms on the dataset page, then
+          `huggingface-cli login` or set HF_TOKEN before building
   train   the assistant answers from data/seed_scaled.jsonl
 
 data/eval.jsonl is never read here. Run scripts/decontam.py --corpus afterwards
@@ -37,6 +40,8 @@ WIKI_CATEGORIES = [
     "Email authentication", "Network protocols", "Computer forensics",
     "Malware", "Cyberattacks", "Computer security software",
 ]
+HF_REPO = "Vyber07/cyber-security"
+HF_FILES = ["penetration-testing/pentest-phd.json"]   # add more files from the repo here
 TRAIN = "data/seed_scaled.jsonl"
 OUT = "data/rag/corpus.jsonl"
 CACHE = "data/rag/cache"
@@ -149,6 +154,66 @@ def wiki():
             yield from chunks("wiki", title, rest or head)
 
 
+def hf_records(path):
+    """A file may be one JSON document (object or list) or JSON Lines."""
+    text = open(path, encoding="utf-8").read()
+    try:
+        doc = json.loads(text)
+        return doc if isinstance(doc, list) else [doc]
+    except json.JSONDecodeError:
+        return [json.loads(l) for l in text.splitlines() if l.strip()]
+
+
+def flatten(v, depth=0):
+    """Nested JSON -> readable text: dict keys become labels, lists become lines."""
+    if isinstance(v, dict):
+        return "\n".join(f"{k.replace('_', ' ')}: {flatten(x, depth + 1)}" for k, x in v.items())
+    if isinstance(v, list):
+        return "\n".join(flatten(x, depth + 1) for x in v)
+    return str(v)
+
+
+def hf_record(rec, name):
+    """Yield (title, body) pairs for one record in any of the dataset's 3 formats."""
+    if "conversations" in rec:                                   # ShareGPT
+        turns = rec["conversations"]
+        q = next((t["value"] for t in turns if t.get("from") == "human"), "")
+        a = "\n".join(t["value"] for t in turns if t.get("from") == "gpt")
+        yield q[:160] or name, a
+    elif "Instruction" in rec and "Output" in rec:              # instruction / IO
+        title = rec["Instruction"] + (f" ({rec['Input']})" if rec.get("Input") else "")
+        yield title[:160], rec["Output"]
+    else:                                                       # PhD reference: one section per key
+        meta = rec.get("metadata") or {}
+        topic = meta.get("subdomain") or meta.get("domain") or name
+        for k, v in rec.items():
+            if k == "metadata":
+                continue
+            if isinstance(v, dict) and len(flatten(v).split()) > CHUNK_WORDS:
+                for k2, v2 in v.items():           # big section: split one level down
+                    yield f"Pentest {topic}: {k} / {k2}", flatten(v2)
+            else:
+                yield f"Pentest {topic}: {k}", flatten(v)
+
+
+def hf():
+    try:
+        from huggingface_hub import hf_hub_download
+    except ImportError as e:
+        raise OSError("pip install huggingface_hub") from e
+    for name in HF_FILES:
+        try:
+            path = hf_hub_download(HF_REPO, name, repo_type="dataset")
+        except Exception as e:  # gated repo / no token / offline -> skip like other sources
+            raise OSError(f"{HF_REPO}/{name}: {type(e).__name__}. The dataset is gated: "
+                          "accept its terms on huggingface.co and log in (HF_TOKEN).") from e
+        for rec in hf_records(path):
+            if not isinstance(rec, dict):
+                continue
+            for title, body in hf_record(rec, name):
+                yield from chunks("hf", title, body)
+
+
 def train():
     for line in open(TRAIN):
         if not line.strip():
@@ -158,7 +223,7 @@ def train():
         yield from chunks("train", q[:160], a)
 
 
-SOURCES = {"attack": attack, "kev": kev, "owasp": owasp, "wiki": wiki, "train": train}
+SOURCES = {"attack": attack, "kev": kev, "owasp": owasp, "wiki": wiki, "hf": hf, "train": train}
 
 
 def main():
