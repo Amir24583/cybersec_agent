@@ -31,6 +31,7 @@ Sources are general public references, not chosen per question:
 | CISA KEV catalog | 1,766 | One short entry per exploited CVE |
 | OWASP Cheat Sheet Series | 2,916 | Web app security how-tos |
 | Wikipedia, 12 security categories | ? | Fills networking, crypto and CTF basics; couldn't be fetched from the build sandbox, so its size is unknown until it runs on Colab |
+| Pentest reference (HF `Vyber07/cyber-security`, `penetration-testing/pentest-phd.json`) | ? | One ~5 KB reference file (PTES, OWASP, NIST, OSSTMM, test types, certs). The dataset is gated: accept its terms on Hugging Face and log in (`huggingface-cli login` or `HF_TOKEN`) or the source is skipped. Add more files from the repo to `HF_FILES` in `build_corpus.py` |
 | Training answers (`seed_scaled.jsonl`) | 2,133 | Claude-written, so they may carry the same errors as the fine-tune |
 
 `data/eval.jsonl` is never read when building the corpus.
