@@ -2,10 +2,12 @@
 
 Fine-tuning Qwen2.5-3B-Instruct into a local cybersecurity assistant with
 QLoRA on a single 8 GB laptop GPU, trained on a 928-example dataset built with
-an LLM synthetic-data and curation pipeline.
+an LLM synthetic-data and curation pipeline. Training also runs on a free
+Google Colab T4 GPU through a notebook, so the laptop isn't required.
 
 - **Model:** `unsloth/Qwen2.5-3B-Instruct`, 4-bit base + LoRA adapters (r=16)
-- **Hardware:** RTX 5060 Laptop, 8 GB VRAM, Blackwell (sm_120)
+- **Hardware:** RTX 5060 Laptop, 8 GB VRAM, Blackwell (sm_120); also
+  Google Colab T4 (`notebooks/train_colab.ipynb`)
 - **Data:** 110 hand-written examples scaled to 928 curated examples
 - **Domains:** security education, blue team, threat intel, offensive/CTF
 
@@ -68,6 +70,8 @@ examples             across 118 topics        balance -> 928 rows   8 GB GPU    
    ratio of 0.85 or higher against everything already kept, including the
    seed set). The script reports the final domain balance against the target.
 5. **Training** (`train.py`). QLoRA with Unsloth and TRL's `SFTTrainer`.
+   Runs on the laptop GPU or on Google Colab
+   ([`notebooks/train_colab.ipynb`](notebooks/train_colab.ipynb)).
 6. **Chat** (`chat.py`). Loads the base model plus the trained adapter for an
    interactive session.
 
@@ -89,12 +93,13 @@ list (system, user, assistant).
 | Setting | Value |
 |---|---|
 | Base model | Qwen2.5-3B-Instruct, 4-bit |
+| Hardware | RTX 5060 Laptop (8 GB) or Google Colab T4 |
 | LoRA | r=16, alpha=16, all attention and MLP projections |
 | Sequence length | 1,536 tokens, with packing |
 | Batch | 1 x 8 gradient accumulation (effective 8) |
 | Optimizer | AdamW 8-bit, lr 2e-4, cosine schedule |
 | Epochs | 2 |
-| Precision | bf16, Unsloth gradient checkpointing |
+| Precision | bf16 (fp16 on Colab's T4, which lacks bf16), Unsloth gradient checkpointing |
 
 ### Getting it to run on Blackwell
 
@@ -186,11 +191,31 @@ python scripts/judge.py             # writes outputs/eval/results.md
 The full step-by-step environment guide, including troubleshooting, is in
 [docs/walkthrough.md](docs/walkthrough.md).
 
-### Training in the cloud
+### Training in the cloud (Google Colab)
 
 [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) runs training and
 the evaluation on a free Google Colab T4 GPU, then downloads the adapter and
 eval results. `train.py` falls back to fp16 on GPUs without bf16 support.
+The 928-row results above come from this Colab run.
+
+1. Open the notebook in Colab and set **Runtime → Change runtime type → T4
+   GPU**.
+2. Optional: in Colab's **Secrets** panel, add `ANTHROPIC_API_KEY` to score
+   the answers, and `GITHUB_TOKEN` (read-only *Contents* access) if the repo
+   is private.
+3. **Runtime → Run all.** The notebook clones the repo, installs Unsloth,
+   runs `scripts/decontam.py`, trains with `train.py`, answers the eval
+   questions with both models, and scores them with `scripts/judge.py` if the
+   key is set.
+4. The last cell downloads `results.zip` with the adapter
+   (`outputs/cybersec-lora`) and the eval output (`outputs/eval`). Unzip it
+   into the repo on the laptop to use `chat.py` there.
+
+Colab ships its own CUDA build of PyTorch, so the cu128 and `--no-deps`
+install steps above apply only to the laptop. Everything in `/content` is
+deleted when the session ends, so keep the tab open and download the results
+before closing it. Section 7 of the notebook runs the retrieval (RAG)
+experiment described in [docs/rag.md](docs/rag.md).
 
 ## Responsible use
 
@@ -203,8 +228,8 @@ without verification.
 
 ## Roadmap
 
-- [ ] Retrain on the 928-row dataset
+- [x] Retrain on the 928-row dataset (Colab T4)
 - [x] Held-out evaluation set and scoring scripts
-- [ ] Score base vs. fine-tuned and publish the results
+- [x] Score base vs. fine-tuned and publish the results
 - [ ] Merge the adapter, convert to GGUF, and run it locally with Ollama
 - [ ] Try a 7B base model
